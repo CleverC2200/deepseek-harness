@@ -10,7 +10,7 @@ Status: implemented
 
 ## 决策
 
-`DSH-001` 保留官方页面、图标、按钮及安装配置控制器。已安装组合包排在官方分组前面，优先显示公司插件及其更新。同一页面占据最后一个 `settings.section`，`pluginNavigation.openBundle` 通过设置壳的 `settingsNavigation.open` 打开详情，不选择工作区主面板。设置入口使用已有官方插件图标，原只读插件清单保持独立。
+`DSH-001` 保留官方页面、图标、按钮及安装配置控制器。已安装组合包排在官方分组前面，优先显示公司插件及其更新。侧栏和最后一个 `settings.section` 打开同一个管理器。`pluginNavigation.openBundle` 通过设置壳的 `settingsNavigation.open` 打开详情，保留工作区当前选中的面板。设置入口使用已有官方插件图标，原只读插件清单保持独立。
 
 已安装卡片显示版本。标记和操作 slot 接收已有组合包 subject，组工具 slot 接收已安装包引用。操作、开关与内容共用一行。手动刷新等待列表读取和 `plugins.list.tools` 登记的回调。公司元信息、发行来源、更新事务状态及策略继续归公司插件。
 

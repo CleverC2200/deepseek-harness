@@ -661,12 +661,27 @@ describe('web e2e: plugin manager', () => {
 
   it('lists the Automation tasks rows and mounts them with the bundle switch', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-schedule'))
-    const panel = await openPluginsPanel()
+    await openPluginsPanel()
+    await closeSettings()
+    const sidebar = page.getByRole('navigation', { name: '全局面板' })
+    const pluginsEntry = sidebar.getByRole('button', { name: '插件与扩展', exact: true })
+    const automationEntry = sidebar.getByRole('button', { name: '自动化任务', exact: true })
+    const panel = page.locator('[data-plugin-panel]')
+    await pluginsEntry.click()
+    await panel.getByRole('heading', { name: '插件与扩展', exact: true }).waitFor()
+    await openSettings(page, 'zh', '插件管理')
+    await panel.getByRole('heading', { name: '插件', exact: true }).waitFor()
+    expect(await panel.count()).toBe(1)
+    await closeSettings()
+    await panel.getByRole('heading', { name: '插件与扩展', exact: true }).waitFor()
     const scheduleRows = () => [...scaffold.ctx.loader.entries()]
       .filter(entry => ['time-context', 'schedule', 'ui-schedule'].includes(entry.options.id))
     const running = () => scheduleRows().filter(entry => entry.fiber?.state === FiberState.ACTIVE).length
     expect(running()).toBe(0)
-    await panel.getByRole('button', { name: '查看 自动化任务', exact: true }).click()
+    await automationEntry.focus()
+    await automationEntry.press('Enter')
+    const setup = page.getByRole('button', { name: '打开自动化任务插件', exact: true })
+    await setup.click()
     const rows = panel.locator('[data-plugin-rows]')
     for (const title of ['时间感知', '任务调度', '任务界面']) {
       await rows.locator('[data-plugin-row]', { hasText: title }).waitFor()
@@ -681,12 +696,18 @@ describe('web e2e: plugin manager', () => {
       for (const title of ['时间感知', '任务调度', '任务界面']) {
         await rows.getByRole('switch', { name: `启用组件 ${title}`, exact: true }).waitFor()
       }
-      await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '自动化任务', exact: true }).waitFor()
+      await automationEntry.click()
+      await page.getByRole('heading', { name: '自动化任务', exact: true }).waitFor()
+      await page.getByText('还没有自动化任务，在会话中创建的任务会显示在这里', { exact: true }).waitFor()
+      expect(await automationEntry.count()).toBe(1)
     } finally {
+      await pluginsEntry.click()
       if (await toggle.getAttribute('aria-checked') === 'true') await toggle.click()
       await expect.poll(running, { timeout: 20_000 }).toBe(0)
       await panel.getByRole('button', { name: '返回插件列表' }).click()
     }
+    await automationEntry.click()
+    await setup.waitFor()
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 

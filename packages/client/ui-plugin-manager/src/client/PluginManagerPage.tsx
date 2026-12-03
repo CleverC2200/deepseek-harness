@@ -35,17 +35,20 @@ import type { PluginPackageRef, PluginRowRef, PluginsSubject } from './slot-cont
 import type { ConfigPageForm } from './slot-contract.ts'
 import css from './PluginManagerPage.module.css'
 
+export type PluginManagerChildSlot =
+  | 'plugins.item' | 'plugins.bundle.config' | 'plugins.row.config' | 'plugins.bundle.activation'
+  | 'plugins.detail.actions' | 'plugins.detail.badge' | 'plugins.detail.section'
+  | 'plugins.list.badge' | 'plugins.list.actions' | 'plugins.list.tools'
+
 /** Full component props assembled by the main slot renderer. */
 export type PluginManagerPageProps =
   PropsRuntime<'settings.section'>
   & PropsLocale<'pluginManager'>
-  & PropsRenderSlots<
-    | 'plugins.item' | 'plugins.bundle.config' | 'plugins.row.config' | 'plugins.bundle.activation'
-    | 'plugins.detail.actions' | 'plugins.detail.badge' | 'plugins.detail.section'
-    | 'plugins.list.badge' | 'plugins.list.actions' | 'plugins.list.tools'
-  >
+  & PropsRenderSlots<PluginManagerChildSlot>
   & InjectFace<PluginManagerFace>
   & PropsStore<ReturnType<typeof createNavigationStore>>
+
+type ManagerContentProps = Omit<PluginManagerPageProps, 'close'> & { presentation?: 'main' | 'settings' }
 
 /** The page's slot renderer, narrowed to the configuration slots. */
 type RenderConfig = PluginManagerPageProps['renderSlot']
@@ -1256,7 +1259,7 @@ function ConfirmDialog({ name, t, onConfirm, onCancel }: {
 }
 
 /** Render the plugin manager: the official plugins and installed bundles, their pages, the install dialog, and the confirmation. */
-export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
+export function PluginManagerPage(props: ManagerContentProps): ReactNode {
   const { t, ensure, renderSlot, resolveText } = props
   const configurations = props.useConfigurations(snapshot => snapshot.view?.namespaces)
   const formFor = (id: string): ConfigPageForm | undefined => {
@@ -1337,12 +1340,12 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     )
 
   return (
-    <section className={`${css.page} ${css.settingsPage}`} data-plugin-panel aria-busy={state.status === 'loading' || refreshing}>
+    <section className={props.presentation === 'main' ? css.page : `${css.page} ${css.settingsPage}`} data-plugin-panel aria-busy={state.status === 'loading' || refreshing}>
       {showsCards
         ? (
           <header className={css.pageHead} data-window-drag>
             <div>
-              <h1 className={css.pageTitle}>{t('title')}</h1>
+              <h1 className={css.pageTitle}>{t(props.presentation === 'main' ? 'panel' : 'title')}</h1>
               <div className={css.pageIntro}>
                 <span>{t('intro')}</span>
                 <Tooltip label={t('infoDescription')} side="bottom" delayMs={300} maxWidth={300} portal openOnClick>

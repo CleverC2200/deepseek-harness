@@ -5,15 +5,16 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { cleanup } from '@testing-library/react'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { ILayout, PanelInfo } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { ILayout, MainPanelId, PanelInfo } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+import { resolveSlotLabel, type SlotRendererHost } from '@deepseek-ai/dsh-client-ui-slots'
 import { TestRemote, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
 import * as settings from '@deepseek-ai/dsh-client-ui-settings/client'
 import { apply, inject, NS } from '../src/client/index.ts'
 import { PluginManagerPage } from '../src/client/PluginManagerPage.tsx'
 import { PluginRefreshToast, type PluginRefreshToastFace } from '../src/client/PluginRefreshToast.tsx'
 import type { PluginManagerFace } from '../src/client/manager-store.ts'
+import { AutomationSetupPanel, PluginManagerEntry } from '../src/client/sidebar-panels.tsx'
 
 const PANEL_ID = 'plugin-manager'
 usePinnedBrowserLanguages('zh-CN')
@@ -23,6 +24,13 @@ async function bench() {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await ctx.plugin(SlotRegistry).await()
+  const slots = ctx.slots as SlotRegistry
+  let rendererHost: SlotRendererHost | undefined
+  slots.install({ renderRoot: (host) => { rendererHost = host; return null } })
+  const pageFactory = () => {
+    if (rendererHost === undefined) slots.renderSlot('root', {})
+    return rendererHost?.factoryOf('plugin-manager.page')
+  }
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
   class LocaleHolder extends Service {
@@ -49,13 +57,14 @@ async function bench() {
   const openSettings = vi.fn()
   ctx.provide('settingsNavigation', { open: openSettings })
   await ctx.plugin(settings).await()
-  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, list, remote, selectPanel, panelInfo, openSettings }
+  return { ctx, slots, pageFactory, locale, list, remote, selectPanel, panelInfo, openSettings }
 }
 
 function declare(slots: SlotRegistry): () => void {
   return slots.register({
     name: 'root',
     children: {
+      main: { kind: 'keyed', scope: 'root' },
       'settings.section': { kind: 'list', scope: 'root' },
       'shell.overlay': { kind: 'list', scope: 'root' },
       'sidebar.panellist': { kind: 'list', scope: 'root' },
@@ -69,9 +78,9 @@ describe('ui-plugin-manager browser plugin', () => {
     const removeRoot = declare(b.slots)
     const fiber = b.ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
-    const entry = b.slots.entries('settings.section')[0]!
-    assert(entry.store && 'create' in entry.store)
-    const navigation = entry.store.create()
+    const factory = b.pageFactory()
+    assert(factory?.store && 'create' in factory.store)
+    const navigation = factory.store.create()
     b.ctx.pluginNavigation.openBundle('dsh-navigation-test')
     expect(b.openSettings).toHaveBeenCalledWith(PANEL_ID)
     expect(b.selectPanel).not.toHaveBeenCalled()
@@ -87,7 +96,7 @@ describe('ui-plugin-manager browser plugin', () => {
     await fiber.await()
     expect(b.slots.entries('shell.overlay')).toHaveLength(0)
     const removeRoot = declare(b.slots)
-    const mainInjected: object = b.slots.entries('settings.section')[0]!.inject!()
+    const mainInjected: object = b.pageFactory()!.inject!()
     const face = mainInjected as PluginManagerFace
     const overlayInjected: object = b.slots.entries('shell.overlay')[0]!.inject!()
     const overlay = overlayInjected as PluginRefreshToastFace
@@ -117,7 +126,7 @@ describe('ui-plugin-manager browser plugin', () => {
   })
 
   it('declares only the services the page and its Remote methods use', () => {
-    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.pluginManager', 'remote.pluginInventory', 'remote.pluginRegistryProbe', 'configForms', 'settingsNavigation'])
+    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.pluginManager', 'remote.pluginInventory', 'remote.pluginRegistryProbe', 'configForms', 'settingsNavigation', 'layout'])
   })
 
   it('registers the sidebar entry and its page, which reads the Host only once rendered and follows Host changes', async () => {
@@ -129,13 +138,21 @@ describe('ui-plugin-manager browser plugin', () => {
     b.ctx.pluginNavigation.openBundle('dsh-navigation-test')
     expect(b.openSettings).toHaveBeenCalledWith(PANEL_ID)
     const entry = b.slots.entries('settings.section')[0]!
-    assert(entry.store && 'create' in entry.store)
-    expect(entry.store.create().getSnapshot()).toEqual({ view: { kind: 'package', name: 'dsh-navigation-test' } })
-    expect(entry.component).toBe(PluginManagerPage)
+    const factory = b.pageFactory()
+    assert(factory?.store && 'create' in factory.store)
+    expect(factory.store.create().getSnapshot()).toEqual({ view: { kind: 'package', name: 'dsh-navigation-test' } })
+    expect(entry.component).toBe(PluginManagerEntry)
     expect(entry.options).toMatchObject({ id: PANEL_ID, order: Number.MAX_SAFE_INTEGER })
-    expect(entry.locale).toBe(NS)
-    expect(b.slots.entries('sidebar.panellist')).toHaveLength(0)
+    expect(factory.component).toBe(PluginManagerPage)
+    expect(factory.locale).toBe(NS)
+    const sidebar = b.slots.entriesOfSlot('sidebar.panellist')
+    expect(sidebar.map(row => [row.options.id, resolveSlotLabel(row.options.label)])).toEqual([
+      ['plugins', '插件与扩展'],
+      ['schedules', '自动化任务'],
+    ])
     expect(resolveSlotLabel(entry.options.label)).toBe('插件管理')
+    const mainEntry = b.slots.entries('main').find(row => row.options.key === 'plugins')!
+    expect(mainEntry.component).toBe(PluginManagerEntry)
     // The page declares the slots a plugin's configuration arrives through, and binds their projection beside its state.
     expect(b.slots.spec('plugins.item')).toMatchObject({ kind: 'list', scope: 'root' })
     expect(b.slots.spec('plugins.bundle.config')).toMatchObject({ kind: 'keyed', scope: 'root' })
@@ -143,7 +160,7 @@ describe('ui-plugin-manager browser plugin', () => {
     for (const name of ['plugins.detail.actions', 'plugins.detail.badge', 'plugins.detail.section', 'plugins.list.badge', 'plugins.list.actions', 'plugins.list.tools'] as const) {
       expect(b.slots.spec(name)).toMatchObject({ kind: 'list', scope: 'root' })
     }
-    const injected: object = entry.inject!()
+    const injected: object = factory.inject!()
     const face = injected as PluginManagerFace
     const overlay = b.slots.entries('shell.overlay')[0]!
     expect(overlay.component).toBe(PluginRefreshToast)
@@ -183,11 +200,45 @@ describe('ui-plugin-manager browser plugin', () => {
 
     await fiber.dispose()
     expect(b.ctx.get('pluginNavigation')).toBeUndefined()
+    expect(b.pageFactory()).toBeUndefined()
+    expect(b.slots.entries('main')).toHaveLength(0)
     expect(b.slots.entries('settings.section')).toHaveLength(0)
     expect(b.slots.entries('shell.overlay')).toHaveLength(0)
     expect(b.slots.entries('sidebar.panellist')).toHaveLength(0)
     b.remote.emit('plugin-manager/changed', [{ reason: 'install' }])
     await Promise.resolve()
     expect(b.list).toHaveBeenCalledTimes(3)
+  })
+
+  it('opens the official Automation plugin from the setup panel and yields both slots to the live task manager', async () => {
+    const b = await bench()
+    declare(b.slots)
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const activePanel = () => b.slots.entriesOfSlot('main').find(row => row.options.key === 'schedules')!
+    const activeIcon = () => b.slots.entriesOfSlot('sidebar.panellist').find(row => row.options.id === 'schedules')!
+    const setup = activePanel()
+    expect(setup.component).toBe(AutomationSetupPanel)
+    const { openSchedulePlugin } = setup.inject!() as { openSchedulePlugin: () => void }
+    openSchedulePlugin()
+    expect(b.selectPanel).toHaveBeenCalledWith('plugins')
+    const factory = b.pageFactory()
+    assert(factory?.store && 'create' in factory.store)
+    expect(factory.store.create().getSnapshot()).toEqual({
+      view: { kind: 'package', name: '@deepseek-ai/dsh-experimental-schedule-bundle' },
+    })
+    expect(b.openSettings).not.toHaveBeenCalled()
+    expect(b.list).not.toHaveBeenCalled()
+
+    const setupIcon = activeIcon()
+    const taskPage = () => null
+    const taskIcon = () => null
+    const removePage = b.slots.register({ name: 'main', key: 'schedules' as MainPanelId }, taskPage)
+    const removeIcon = b.slots.register({ name: 'sidebar.panellist', id: 'schedules', order: 10 }, taskIcon)
+    expect(activePanel().component).toBe(taskPage)
+    expect(activeIcon().component).toBe(taskIcon)
+    removePage()
+    removeIcon()
+    expect(activePanel()).toBe(setup)
+    expect(activeIcon()).toBe(setupIcon)
   })
 })

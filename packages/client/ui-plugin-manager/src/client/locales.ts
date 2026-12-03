@@ -7,7 +7,10 @@ export const INSTALL_PATH_EXAMPLE = '/Users/name/my-plugin'
 
 /** Simplified Chinese dictionary and key source of truth. */
 export const zh = {
-  panel: '插件',
+  panel: '插件与扩展',
+  automation: '自动化任务',
+  automationSetup: '在插件与扩展中启用官方自动化任务插件，即可查看和管理任务。',
+  automationPlugin: '打开自动化任务插件',
   settingsPanel: '插件管理',
   title: '插件',
   intro: '安装、启用和配置插件',
@@ -204,7 +207,10 @@ export type PluginManagerLocaleKey = keyof typeof zh
 
 /** English dictionary checked against the Chinese key set. */
 export const en = {
-  panel: 'Plugins',
+  panel: 'Plugins & extensions',
+  automation: 'Automation tasks',
+  automationSetup: 'Enable the official Automation tasks plugin in Plugins & extensions to view and manage tasks.',
+  automationPlugin: 'Open the Automation tasks plugin',
   settingsPanel: 'Plugin management',
   title: 'Plugins',
   intro: 'Install, enable, and configure plugins',
