@@ -8,6 +8,14 @@ export const INSTALL_PATH_EXAMPLE = '/Users/name/my-plugin'
 /** Simplified Chinese dictionary and key source of truth. */
 export const zh = {
   panel: '插件与扩展',
+  connectors: '连接器',
+  connectorsHint: '在 Agent 配置中选择智能体并打开 MCP',
+  models: '模型',
+  experts: '专家',
+  skills: '技能',
+  skillsHint: '在 Agent 配置中选择智能体并打开技能',
+  builtInTitle: '内置插件配置',
+  experimentalTitle: '实验功能',
   automation: '自动化任务',
   automationSetup: '在插件与扩展中启用官方自动化任务插件，即可查看和管理任务。',
   automationPlugin: '打开自动化任务插件',
@@ -208,6 +216,14 @@ export type PluginManagerLocaleKey = keyof typeof zh
 /** English dictionary checked against the Chinese key set. */
 export const en = {
   panel: 'Plugins & extensions',
+  connectors: 'Connectors',
+  connectorsHint: 'Choose an agent in Agent configuration and open MCP',
+  models: 'Models',
+  experts: 'Experts',
+  skills: 'Skills',
+  skillsHint: 'Choose an agent in Agent configuration and open Skills',
+  builtInTitle: 'Built-in plugin configuration',
+  experimentalTitle: 'Experimental features',
   automation: 'Automation tasks',
   automationSetup: 'Enable the official Automation tasks plugin in Plugins & extensions to view and manage tasks.',
   automationPlugin: 'Open the Automation tasks plugin',

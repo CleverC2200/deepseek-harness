@@ -659,6 +659,40 @@ describe('web e2e: plugin manager', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
+  it('fits the plugin cards to the content width and opens the existing settings pages', async () => {
+    await closeSettings()
+    const panel = page.locator('[data-plugin-panel]')
+    const sidebar = page.getByRole('navigation', { name: '全局面板' })
+    await sidebar.getByRole('button', { name: '插件与扩展', exact: true }).click()
+    const navigation = panel.getByRole('navigation', { name: '插件与扩展' })
+    const groups = panel.locator('[data-plugin-group]')
+    const builtIn = panel.locator('[data-plugin-group="built-in"]')
+    const cards = builtIn.locator('[data-plugin-item]')
+    await builtIn.getByRole('heading', { name: '内置插件配置' }).waitFor()
+    await panel.getByRole('heading', { name: '实验功能' }).waitFor()
+    expect(await groups.first().getAttribute('data-plugin-group')).toBe('built-in')
+
+    const columns = () => cards.evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().left)))
+    await expect.poll(async () => new Set(await columns()).size).toBe(2)
+    await page.setViewportSize({ width: 900, height: 1000 })
+    try {
+      await expect.poll(async () => new Set(await columns()).size).toBe(1)
+      expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    } finally {
+      await page.setViewportSize({ width: 1680, height: 1000 })
+    }
+    await expect.poll(async () => new Set(await columns()).size).toBe(2)
+
+    const dialog = page.getByRole('dialog', { name: '设置', exact: true })
+    for (const [entry, section] of [['模型', '模型'], ['专家', 'Agent 预设']] as const) {
+      await navigation.getByRole('button', { name: entry, exact: true }).press('Enter')
+      const selected = dialog.getByRole('button', { name: section, exact: true })
+      await expect.poll(() => selected.getAttribute('aria-current')).toBe('true')
+      await closeSettings()
+    }
+    expect(tripwire.pageErrors).toEqual([])
+  })
+
   it('lists the Automation tasks rows and mounts them with the bundle switch', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-schedule'))
     await openPluginsPanel()

@@ -11,10 +11,9 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 // Type-only: the forwarded events' own declaration (`$on`'s key face resolves
 // through the owning package's client-safe types subpath).
 import type {} from '@deepseek-ai/dsh-plugin-manager/types'
-import type { SlotMap } from '@deepseek-ai/dsh-client-ui-slots'
-import { PluginManagerPage, type PluginManagerChildSlot } from './PluginManagerPage.tsx'
+import { PluginManagerPage, type ExtensionNavigationFace, type PluginManagerChildSlot } from './PluginManagerPage.tsx'
 import { PluginRefreshToast, type PluginRefreshToastFace } from './PluginRefreshToast.tsx'
-import { configLedgerSource } from './config-ledger.ts'
+import { configLedgerSource, extensionSettingsSource } from './config-ledger.ts'
 import { PluginManagerController, type PluginManagerFace } from './manager-store.ts'
 import { en, zh, type PluginManagerLocaleKey } from './locales.ts'
 import { createNavigationStore } from './navigation-store.ts'
@@ -54,7 +53,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
       props: { presentation: 'main' | 'settings' }
       children: { [Key in PluginManagerChildSlot]: Pick<SlotMap[Key], 'kind' | 'scope'> }
       store: ReturnType<typeof createNavigationStore>
-      inject: PluginManagerFace
+      inject: PluginManagerFace & ExtensionNavigationFace
       locale: 'pluginManager'
     }
   }
@@ -92,6 +91,7 @@ export function apply(ctx: ClientContext): void {
   }, 'ui-plugin-manager: host invalidations')
 
   const configLedger = configLedgerSource(ctx)
+  const extensionSettings = extensionSettingsSource(ctx)
   const face = controller.inject(configLedger, text => ctx.locale.resolveText(text))
   const settingsVisible = createSnapshotStore(false)
   const navigation = createNavigationStore()
@@ -113,7 +113,11 @@ export function apply(ctx: ClientContext): void {
       'plugins.list.tools': { kind: 'list', scope: 'root' },
     },
     store: { ...navigation, create: () => instance },
-    inject: () => face,
+    inject: () => ({
+      ...face,
+      hooks: { ...face.hooks, extensionSettings },
+      openExtensionSettings: (id: string) => ctx.settingsNavigation.open(id),
+    }),
   }, PluginManagerPage)
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'plugin-manager.refresh-toast', locale: NS,

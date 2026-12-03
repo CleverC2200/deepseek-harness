@@ -107,6 +107,10 @@ export function shortName(name: string): string {
   return unscoped.replace(/^dsh-(?:host-|client-)?/, '')
 }
 
+export function isExperimentalPackage(name: string): boolean {
+  return name.startsWith('@deepseek-ai/dsh-experimental-')
+}
+
 /**
  * Resolve installed package metadata without changing its technical identity.
  * @param pkg - package identity and local metadata.
@@ -119,7 +123,7 @@ export function packageText(
   return {
     title: pkg.meta?.title === undefined ? pkg.name : resolveText(pkg.meta.title),
     description: pkg.meta?.description === undefined ? undefined : resolveText(pkg.meta.description) || undefined,
-    beta: pkg.name.startsWith('@deepseek-ai/dsh-experimental-'),
+    beta: isExperimentalPackage(pkg.name),
   }
 }
 

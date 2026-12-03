@@ -39,6 +39,22 @@ export function rowConfigKey(bundle: string, rowId: string): string {
 
 const SLOTS = ['plugins.item', 'plugins.bundle.config', 'plugins.row.config'] as const
 
+export function extensionSettingsSource(ctx: ClientContext): HostObservable<ReadonlySet<string>> {
+  let version = -1
+  let sections: ReadonlySet<string> = new Set()
+  return {
+    getSnapshot: () => {
+      const next = ctx.slots.getVersion('settings.section')
+      if (next !== version) {
+        version = next
+        sections = new Set(ctx.slots.entriesOfSlot('settings.section').flatMap(({ options }) => options.id ?? []))
+      }
+      return sections
+    },
+    subscribe: listener => ctx.slots.subscribe('settings.section', listener),
+  }
+}
+
 /**
  * Project the configuration ledgers as one observable the page binds.
  * @param ctx - the page plugin's context, whose slot registry and locale the projection follows.

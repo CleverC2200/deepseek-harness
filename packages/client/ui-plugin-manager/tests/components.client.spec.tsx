@@ -136,8 +136,10 @@ function renderTab(
     useResource: unusedStandardHook,
   }
   const navigation = createNavigationStore().create()
-  const props: PluginManagerPageProps = {
+  const props: PluginManagerPageProps & Pick<Parameters<typeof PluginManagerPage>[0], 'useExtensionSettings' | 'openExtensionSettings'> = {
     close: vi.fn(),
+    useExtensionSettings: bindSnapshotSelector(createSnapshotStore<ReadonlySet<string>>(new Set())),
+    openExtensionSettings: vi.fn(),
     useStore: bindSnapshotSelector(navigation), actions: navigation.actions,
     ...standard,
     t,

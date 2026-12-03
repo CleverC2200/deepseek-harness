@@ -21,7 +21,7 @@ import {
   StateDot, Switch, Tag, TerminalBlock, Toast, Tooltip, useAnchoredPosition, useDismissOnOutsidePointer,
   type IconProps, type StateDotState, type TerminalBlockLabels,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
 import type { createNavigationStore } from './navigation-store.ts'
 import { rowConfigKey, type OfficialItem } from './config-ledger.ts'
 import { INSTALL_GIT_EXAMPLE, INSTALL_PATH_EXAMPLE, type PluginManagerLocaleKey } from './locales.ts'
@@ -30,7 +30,7 @@ import {
   type InstallInputError, type InstallState, type InstallSubject, type PackageRow, type PackageView,
   type PluginManagerFace, type RegistryChoice,
 } from './manager-store.ts'
-import { managementText, noticeText, packageText, registryText, rowText, type Translate } from './presentation.ts'
+import { isExperimentalPackage, managementText, noticeText, packageText, registryText, rowText, type Translate } from './presentation.ts'
 import type { PluginPackageRef, PluginRowRef, PluginsSubject } from './slot-contract.ts'
 import type { ConfigPageForm } from './slot-contract.ts'
 import css from './PluginManagerPage.module.css'
@@ -48,7 +48,45 @@ export type PluginManagerPageProps =
   & InjectFace<PluginManagerFace>
   & PropsStore<ReturnType<typeof createNavigationStore>>
 
-type ManagerContentProps = Omit<PluginManagerPageProps, 'close'> & { presentation?: 'main' | 'settings' }
+export type ExtensionNavigationFace = {
+  hooks: { extensionSettings: HostObservable<ReadonlySet<string>> }
+  openExtensionSettings: (id: string) => void
+}
+
+type ManagerContentProps = Omit<PluginManagerPageProps, 'close'> & InjectFace<ExtensionNavigationFace> & {
+  presentation?: 'main' | 'settings'
+}
+
+const EXTENSION_SETTINGS = [
+  { textKey: 'connectors', id: 'agent-plugin-workspace', hint: 'connectorsHint' },
+  { textKey: 'models', id: 'models' },
+  { textKey: 'experts', id: 'agent-presets' },
+  { textKey: 'skills', id: 'agent-plugin-workspace', hint: 'skillsHint' },
+] as const
+
+function ExtensionNavigation({ t, useExtensionSettings, openExtensionSettings }: Pick<
+  ManagerContentProps, 't' | 'useExtensionSettings' | 'openExtensionSettings'
+>) {
+  const available = useExtensionSettings(sections => sections)
+  return (
+    <nav className={css.extensionNavigation} aria-label={t('panel')}>
+      <div className={css.extensionLinks}>
+        <span className={css.extensionCurrent} aria-current="page">{t('title')}</span>
+        {EXTENSION_SETTINGS.map(({ textKey, id, ...entry }) => available.has(id) ? (
+          <button
+            key={textKey}
+            type="button"
+            className={css.extensionLink}
+            title={'hint' in entry ? t(entry.hint) : undefined}
+            onClick={() => openExtensionSettings(id)}
+          >
+            {t(textKey)}
+          </button>
+        ) : null)}
+      </div>
+    </nav>
+  )
+}
 
 /** The page's slot renderer, narrowed to the configuration slots. */
 type RenderConfig = PluginManagerPageProps['renderSlot']
@@ -1261,6 +1299,7 @@ function ConfirmDialog({ name, t, onConfirm, onCancel }: {
 /** Render the plugin manager: the official plugins and installed bundles, their pages, the install dialog, and the confirmation. */
 export function PluginManagerPage(props: ManagerContentProps): ReactNode {
   const { t, ensure, renderSlot, resolveText } = props
+  const main = props.presentation === 'main'
   const configurations = props.useConfigurations(snapshot => snapshot.view?.namespaces)
   const formFor = (id: string): ConfigPageForm | undefined => {
     if (!configurations?.some(view => view.ns === id)) return undefined
@@ -1319,14 +1358,14 @@ export function PluginManagerPage(props: ManagerContentProps): ReactNode {
       onSetEnabled={(enabled) => { setActivation(enabled ? pkg.name : null); props.setEnabled(pkg.name, enabled) }}
     />
   )
-  // The Official group: the bundles the installation ships, then the plugins that registered their configuration.
-  const officialCards = [
-    ...official.map(packageCard),
-    ...ledger.items.map(item => (
-      <ItemCard key={`item:${item.id}`} item={item} t={t} renderSlot={renderSlot} onOpen={() => { setView({ kind: 'item', id: item.id }) }} />
-    )),
-  ]
-  const renderGroup = (id: 'official' | 'bundles', heading: string, cards: readonly ReactNode[]): ReactNode => cards.length === 0
+  const itemCards = ledger.items.map(item => (
+    <ItemCard key={`item:${item.id}`} item={item} t={t} renderSlot={renderSlot} onOpen={() => { setView({ kind: 'item', id: item.id }) }} />
+  ))
+  const officialCards = official.filter(pkg => !main || !isExperimentalPackage(pkg.name)).map(packageCard)
+  const experimentalCards = main ? official.filter(pkg => isExperimentalPackage(pkg.name)).map(packageCard) : []
+  const renderGroup = (
+    id: 'built-in' | 'official' | 'experimental' | 'bundles', heading: string, cards: readonly ReactNode[],
+  ): ReactNode => cards.length === 0
     ? null
     : (
       <section className={css.group} data-plugin-scope="global" data-plugin-group={id}>
@@ -1340,12 +1379,12 @@ export function PluginManagerPage(props: ManagerContentProps): ReactNode {
     )
 
   return (
-    <section className={props.presentation === 'main' ? css.page : `${css.page} ${css.settingsPage}`} data-plugin-panel aria-busy={state.status === 'loading' || refreshing}>
+    <section className={`${css.page} ${main ? css.mainPage : css.settingsPage}`} data-plugin-panel aria-busy={state.status === 'loading' || refreshing}>
       {showsCards
         ? (
           <header className={css.pageHead} data-window-drag>
             <div>
-              <h1 className={css.pageTitle}>{t(props.presentation === 'main' ? 'panel' : 'title')}</h1>
+              <h1 className={css.pageTitle}>{t(main ? 'panel' : 'title')}</h1>
               <div className={css.pageIntro}>
                 <span>{t('intro')}</span>
                 <Tooltip label={t('infoDescription')} side="bottom" delayMs={300} maxWidth={300} portal openOnClick>
@@ -1367,6 +1406,15 @@ export function PluginManagerPage(props: ManagerContentProps): ReactNode {
                 {t(state.install.requestId === undefined ? 'addPlugin' : 'installViewTask')}
               </Button>
             </div>
+            {main
+              ? (
+                <ExtensionNavigation
+                  t={t}
+                  useExtensionSettings={props.useExtensionSettings}
+                  openExtensionSettings={props.openExtensionSettings}
+                />
+              )
+              : null}
           </header>
         )
         : null}
@@ -1432,12 +1480,14 @@ export function PluginManagerPage(props: ManagerContentProps): ReactNode {
         ? <ItemDetail form={formFor(openItem.id)} item={openItem} t={t} renderSlot={renderSlot} onBack={() => { setView({ kind: 'list' }) }} />
         : null}
       {loaded && showsCards
-        ? officialCards.length === 0 && mine.length === 0 && state.status !== 'error'
+        ? itemCards.length === 0 && listed.length === 0 && state.status !== 'error'
           ? <p className={css.empty}>{t('empty')}</p>
           : (
             <>
+              {main ? renderGroup('built-in', t('builtInTitle'), itemCards) : null}
               {renderGroup('bundles', t('bundlesTitle'), mine.map(packageCard))}
-              {renderGroup('official', t('officialTitle'), officialCards)}
+              {renderGroup('official', t('officialTitle'), main ? officialCards : [...officialCards, ...itemCards])}
+              {renderGroup('experimental', t('experimentalTitle'), experimentalCards)}
               {/* A failed package read trails the groups it left incomplete: right under Official on a
                   first-load failure, and after the kept cards when a refresh fails over stale data. */}
               {state.status === 'error' && !refreshing
