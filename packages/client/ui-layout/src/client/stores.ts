@@ -74,6 +74,7 @@ type LayoutActions = {
  * and keeps that px preference across resizes and close. Drag writes clamp to
  * the current frame's range. Narrow sidebar toggles change only the expansion
  * override; opening the right panel clears that override.
+ * @param companyDesktop - Start the company desktop with minimum panel widths.
  * @returns the store handle (spec + type + identity + factory in one).
  */
 export function createLayoutStore(companyDesktop = false): EngineStoreHandle<LayoutState, LayoutActions>  {
