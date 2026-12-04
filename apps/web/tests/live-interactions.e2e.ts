@@ -164,6 +164,11 @@ describe('web e2e: live-turn interactions (cancel / error / retry)', () => {
     await page.locator('[data-streaming="true"]:not([inert] *)')
       .getByText('partial', { exact: true })
       .waitFor({ timeout: 30_000 })
+    const modelButton = page.getByRole('button', { name: 'Select model, current DeepSeek-V4-Flash' })
+    await modelButton.click()
+    await page.getByRole('menuitem', { name: /^Model/ }).waitFor({ state: 'visible' })
+    await page.keyboard.press('Escape')
+    await page.getByRole('menu').waitFor({ state: 'detached' })
     const loadingSnapshot = await captureStableAria(page, '[class*="centerCol"]', scaffold!.workspaceCwd)
     await compareOrRefreshGolden(LOADING_EXPECTED, loadingSnapshot, MODE)
 
@@ -191,6 +196,7 @@ describe('web e2e: live-turn interactions (cancel / error / retry)', () => {
     await stopButton.click()
     await settled
     expect(turnEndReasons(sessionEvents).at(-1)).toBe('aborted')
+    await page.getByRole('button', { name: 'Select model, current DeepSeek-V4-Flash' }).waitFor()
     // Composer recovered; no streaming node lingers. The host settled first
     // (awaited above), but the abort frame reaches the browser over SSE — the
     // frozen-partial swap is eventually consistent, so poll rather than count.

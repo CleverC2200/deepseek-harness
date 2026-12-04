@@ -310,7 +310,7 @@ describe('ApiSession model selection', () => {
 
     const pending = agent(ctx, header('pending-model'))
     const selection = agents.selectionFor(pending)
-    agents.selectForNextRequest(pending, {
+    agents.selectForNextTurn(pending, {
       provider: 'selected-provider',
       model: 'selected-model',
       reasoningEffort: 'high' as never,

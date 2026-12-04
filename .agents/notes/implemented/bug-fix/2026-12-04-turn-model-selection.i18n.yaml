@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-04-turn-model-selection.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-12-04-turn-model-selection.md
+/agent-note-pin-the-model-selection-for-a-turn:
+  en: b7cdfe8f48c5ed32
+  zh: 3ed80ac46fbce5ac
+/agent-note-pin-the-model-selection-for-a-turn/problem:
+  en: 957f4cd433fd6de5
+  zh: d361f776c3ea29fb
+/agent-note-pin-the-model-selection-for-a-turn/decision:
+  en: 905135f991f03f5b
+  zh: 8521df313db1006a
+/agent-note-pin-the-model-selection-for-a-turn/alternatives-considered:
+  en: faebd89f5e8d7c6d
+  zh: 5ea7ac431e93c06e
+/agent-note-pin-the-model-selection-for-a-turn/consequences:
+  en: 274b5af67f0695c1
+  zh: 88a7bfb74126f1cd
