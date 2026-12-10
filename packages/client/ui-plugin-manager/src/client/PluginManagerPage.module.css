@@ -31,6 +31,68 @@
   padding-top: 28px;
 }
 
+.mainPage .pageHead {
+  flex-wrap: wrap;
+  row-gap: 14px;
+}
+
+.mainPage .pageHead > :first-child {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.mainPage .toolbar {
+  flex: none;
+}
+
+.extensionNavigation {
+  flex-basis: 100%;
+}
+
+.extensionLinks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.extensionCurrent,
+.extensionLink {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 32px;
+  padding-inline: 14px;
+  border: 1px solid transparent;
+  border-radius: var(--dsw-radius-md);
+  font: inherit;
+  font-size: 13px;
+}
+
+.extensionCurrent {
+  border-color: var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-bg-layer-3);
+  font-weight: 500;
+}
+
+.extensionLink {
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.extensionLink:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.extensionLink:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -1px;
+}
+
 /* macOS hiddenInset titlebar: the frame's top clearance keeps the head below
    the window's top strip in both sidebar states so it never jumps, and the head
    owns the window drag over its own box — clearance included — so this page's
@@ -177,6 +239,18 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.mainPage .group {
+  container: plugin-list / inline-size;
+}
+
+@container plugin-list (min-width: 680px) {
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+  }
 }
 
 .card {

@@ -3,20 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-plugin-manager/README.md
 /:
-  en: 7d5e27322cf6578d
-  zh: 23f8de7c3f4f1326
+  en: 9d2cc600f33ac72d
+  zh: b3e23bb50491c02c
 /deepseek-ai-dsh-client-ui-plugin-manager:
   en: 719d90bd71d7b957
   zh: 492767e7ea9f88f8
 /deepseek-ai-dsh-client-ui-plugin-manager/summary:
-  en: 6edc28d3ddf3d155
-  zh: 220952681d255742
+  en: d0e17719e88471da
+  zh: 19069edb8c4149bb
 /deepseek-ai-dsh-client-ui-plugin-manager/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-client-ui-plugin-manager/use-this-package:
-  en: 6cba055789805a8a
-  zh: 8e1c3846fcf091a1
+  en: 7212cb7393d1d41e
+  zh: 69fd10d32a17599e
 /deepseek-ai-dsh-client-ui-plugin-manager/use-this-package/installing-a-bundle:
   en: 7f4438da14f803bc
   zh: 1728231acbd25d49
@@ -45,8 +45,8 @@
   en: 7411efa51a6a9110
   zh: bc104015f8cc3398
 /deepseek-ai-dsh-client-ui-plugin-manager/understand-the-implementation/configuration-slots:
-  en: 517dfe7bba45b9ea
-  zh: 47fd9c70f24404f8
+  en: a37eeb1e603af2c1
+  zh: fbfcb8b75f37bff7
 /deepseek-ai-dsh-client-ui-plugin-manager/further-exploration:
   en: 89ea6bb5287ba470
   zh: 455a70bcb6c69624
