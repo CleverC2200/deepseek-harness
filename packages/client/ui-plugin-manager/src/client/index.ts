@@ -5,6 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type { SlotMap as ClientSlotMap } from '@deepseek-ai/dsh-client-ui-slots'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 // Type-only: the ctx.remote Context merge and the forwarded-event key face.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
@@ -51,7 +52,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'plugin-manager.page': {
       scope: 'root'
       props: { presentation: 'main' | 'settings' }
-      children: { [Key in PluginManagerChildSlot]: Pick<SlotMap[Key], 'kind' | 'scope'> }
+      children: { [Key in PluginManagerChildSlot]: Pick<ClientSlotMap[Key], 'kind' | 'scope'> }
       store: ReturnType<typeof createNavigationStore>
       inject: PluginManagerFace & ExtensionNavigationFace
       locale: 'pluginManager'

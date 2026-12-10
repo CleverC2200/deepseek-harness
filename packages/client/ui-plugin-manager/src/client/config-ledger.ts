@@ -39,6 +39,11 @@ export function rowConfigKey(bundle: string, rowId: string): string {
 
 const SLOTS = ['plugins.item', 'plugins.bundle.config', 'plugins.row.config'] as const
 
+/**
+ * Read the registered settings sections that extension shortcuts can open.
+ * @param ctx - the client context that owns the settings slot registry.
+ * @returns the section IDs, with a new snapshot when the registry version changes.
+ */
 export function extensionSettingsSource(ctx: ClientContext): HostObservable<ReadonlySet<string>> {
   let version = -1
   let sections: ReadonlySet<string> = new Set()

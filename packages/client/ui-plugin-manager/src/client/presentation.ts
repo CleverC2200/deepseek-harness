@@ -107,6 +107,11 @@ export function shortName(name: string): string {
   return unscoped.replace(/^dsh-(?:host-|client-)?/, '')
 }
 
+/**
+ * Classify official bundles by the package family used for the experimental group and badge.
+ * @param name - the full npm package name.
+ * @returns whether the name belongs to the DeepSeek Harness experimental family.
+ */
 export function isExperimentalPackage(name: string): boolean {
   return name.startsWith('@deepseek-ai/dsh-experimental-')
 }
