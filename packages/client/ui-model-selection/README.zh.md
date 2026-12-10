@@ -11,7 +11,7 @@ kind: "package-reference"
 
 ## 概述
 
-Web GUI 允许用户通过 `/model` 弹窗或 composer 模型控件切换既有会话使用的模型与推理（reasoning）强度。两个界面呈现同一组按提供方分组的选择；所选模型决定可用的推理强度名称与默认值。完整选择从下一次请求开始生效；运行中的步骤保留其启动时的模型与推理强度。所选模型不可用时，composer 保持停用，直到用户选择可用模型或同一模型恢复可用。
+Web GUI 允许用户通过 `/model` 弹窗或 composer 模型控件切换既有会话使用的模型与推理（reasoning）强度。两个界面呈现同一组按提供方分组的选择；所选模型决定可用的推理强度名称与默认值。所选模型不可用时，composer 保持停用，直到用户选择可用模型或同一模型恢复可用。
 
 ## 目录
 
@@ -88,7 +88,7 @@ composer 的 `ModelSelect` 与 `/model` 选项构建器共用[提供方排序](s
 <a id="model-experience"></a>
 ## 模型体验
 
-两个入口提交的 `session.selectModel` 选择会间接影响模型：Host 会在下一次提示词组装边界为完整的 `ModelSelection` 创建快照，并负责使其对模型生效；运行中的步骤则保留已组装的选择。
+间接通过[会话控制器](../../api/session-controller/README.zh.md#use-this-package)在下一轮开始时应用选择。
 
 #### KV Cache 影响
 

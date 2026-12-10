@@ -1,8 +1,7 @@
 /**
  * Session Controller model-directory and selection behavior: dynamic provider grouping,
  * provider-local catalog failures, logged-selection restoration without stale
- * catalog injection, unavailable-model refusals, and the prompt-assembly
- * boundary for a running selection change.
+ * catalog injection, unavailable-model refusals, and turn-scoped routing.
  */
 
 import { describe, expect, it, vi, onTestFinished } from 'vitest'
@@ -10,14 +9,17 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AttachmentStore from '@deepseek-ai/dsh-attachment'
-import LlmRuntime, { LlmAdapter, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { LlmAdapter, LlmError, ReasoningEffortId, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
 import type {
   GenerateOptions, LlmCallConfig, LlmCallConfigAdapterDefaults, LlmModelInfo,
   LlmModelReasoningInfo, LlmProviderInfo, LlmResolvedModelInfo, StreamChunk,
   UserMessage,
 } from '@deepseek-ai/dsh-llm'
 import SessionStore from '@deepseek-ai/dsh-session'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import * as LlmRetry from '@deepseek-ai/dsh-llm-retry'
+import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import type { SessionPromptRequest, SessionRequestId } from '../src/types.ts'
 import { ApiSessionAgentController } from '../src/agent.ts'
 import { buildModelCatalog, hasProviderApiKey } from '../src/catalog.ts'
@@ -226,8 +228,9 @@ describe('Web session model selection', () => {
     await ctx.fiber.dispose()
   })
 
-  it('delivers an admitted image batch through steer with the same ordered content as queue', async () => {
+  it('admits an image steer against the active model and a queued image against the next model', async () => {
     const { ctx, agent, sessionId } = await harness()
+    registerTextOnly(ctx)
     const attachments = {
       imageLimits: {
         maxImageBytes: 4,
@@ -256,14 +259,15 @@ describe('Web session model selection', () => {
       cwd: '/tmp',
     })
 
-    const result = await remote.prompt(promptRequest({
-      sessionId,
-      mode: 'steer' as const,
-      content: [
-        { type: 'text' as const, text: 'look at this' },
-        { type: 'image' as const, mediaType: 'image/png' as const, data: 'AQ==', name: 'mid-turn.png' },
-      ],
-    }))
+    expectValue(await remote.selectModel({ sessionId, provider: 'deepseek-official', model: 'deepseek-chat' }))
+    agent.session.append('turn/start', { turn: 1 })
+    expectValue(await remote.selectModel({ sessionId, provider: 'text-only', model: 'plain' }))
+    const content = [
+      { type: 'text', text: 'look at this' },
+      { type: 'image', mediaType: 'image/png', data: 'AQ==', name: 'mid-turn.png' },
+    ] satisfies SessionPromptRequest['content']
+
+    const result = await remote.prompt(promptRequest({ sessionId, mode: 'steer', content }))
     expect(result.ok).toBe(true)
     expect((steer.mock.calls[0]?.[0] as UserMessage).content).toEqual([
       { type: 'text', text: 'look at this' },
@@ -274,6 +278,12 @@ describe('Web session model selection', () => {
         },
       },
     ])
+    expect(await remote.prompt(promptRequest({ sessionId, mode: 'queue', content }))).toMatchObject({
+      ok: false,
+      error: { code: 'session/attachment-invalid', details: { reason: 'MODEL_DOES_NOT_SUPPORT_IMAGES' } },
+    })
+    expect(attachments.saveImage).toHaveBeenCalledOnce()
+    expect(followup).not.toHaveBeenCalled()
     await ctx.fiber.dispose()
   })
 
@@ -486,7 +496,79 @@ describe('Web session model selection', () => {
     await ctx.fiber.dispose()
   })
 
-  it('rejects unlisted models and switches available models only after the next assembly', async () => {
+  it('keeps the opening model through tools, steering, and retries, then uses the latest selection', async () => {
+    const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    await mountAgentLoopTestDependencies(ctx)
+    await ctx.plugin(LlmRetry)
+    await mountAgentLoopTestHarness(ctx)
+    const first = { provider: 'provider-a', model: 'flash', reasoningEffort: ReasoningEffortId('high') }
+    const next = { provider: 'provider-b', model: 'reasoner', reasoningEffort: ReasoningEffortId('max') }
+    const retryPolicy = resolveRetryPolicy({
+      mode: 'normal', maxRetries: 1, backoff: { initialDelayMs: 1, maxDelayMs: 1, jitterRatio: 0 },
+    }, 'test model provider')
+    const requests = new class extends MockAdapter {
+      override providerRetryPolicy() { return retryPolicy }
+
+      override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
+        return Promise.resolve([{ provider, id: provider === first.provider ? first.model : next.model, name: provider }])
+      }
+    }([
+      toolCallResponse('read-1', 'read_fixture', {}),
+      () => { throw new LlmError('rate limited by fixture', 'RATE_LIMIT') },
+      textResponse('first turn complete'),
+      textResponse('next turn complete'),
+    ], REASONING)
+    ctx.llm.registerAdapter([first.provider, next.provider], requests)
+    const remote = createSessionTestRemote(ctx, { defaultModelSelection: () => first, cwd: '/tmp' })
+    const sessionId = SessionId('turn-model-selection')
+    expectValue(await remote.create({ sessionId, cwd: '/tmp' }))
+    const agent = ctx.agents.get(sessionId)
+    if (agent === undefined) throw new Error('expected a real AgentLoop session')
+
+    const selectDuringTool = vi.fn(async () => {
+      expectValue(await remote.selectModel({ sessionId, ...next, reasoningEffort: 'off' }))
+      expectValue(await remote.selectModel({ sessionId, ...next }))
+      expectValue(await remote.prompt(promptRequest({
+        sessionId, mode: 'steer', content: [{ type: 'text', text: 'add detail to this turn' }],
+      })))
+      expectValue(await remote.prompt(promptRequest({
+        sessionId, mode: 'queue', content: [{ type: 'text', text: 'start the next turn' }],
+      })))
+      return 'fixture result'
+    })
+    ctx.tools.register({
+      name: 'read_fixture',
+      description: 'Read the fixture',
+      parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'string' }, render: () => [{ type: 'text', text: 'fixture result' }] },
+      execute: selectDuringTool,
+    })
+
+    expectValue(await remote.prompt(promptRequest({
+      sessionId, mode: 'queue', content: [{ type: 'text', text: 'read the fixture' }],
+    })))
+    await agent.whenIdle()
+
+    expect(selectDuringTool).toHaveBeenCalledOnce()
+    expect(requests.requests.map(({ provider, model, reasoningEffort }) => ({ provider, model, reasoningEffort })))
+      .toEqual([first, first, first, next])
+    expect(requests.requests[1]?.messages).toContainEqual(expect.objectContaining({
+      role: 'user', content: [{ type: 'text', text: 'add detail to this turn' }],
+    }))
+    expect(requests.requests[1]?.messages.some(message => message.role === 'tool')).toBe(true)
+    expect(requests.requests[2]?.messages).toEqual(requests.requests[1]?.messages)
+    expect(agent.session.snapshotEvents().filter(event => event.type === 'llm/retry'))
+      .toMatchObject([{ data: { turn: 1, step: 2, retry: 1, failure: { code: 'RATE_LIMIT' } } }])
+    expect(requests.requests[3]?.messages).toContainEqual(expect.objectContaining({
+      role: 'user', content: [{ type: 'text', text: 'start the next turn' }],
+    }))
+    expect(requests.requests.map(({ messages }) => messages.filter(message =>
+      message.role === 'user' && message.source?.kind === 'model-selection').length))
+      .toEqual([0, 0, 0, 1])
+  })
+
+  it('rejects unlisted models and applies a selection on assembly outside a turn', async () => {
     const { ctx, agent, sessionId } = await harness()
     const remote = createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }), cwd: '/tmp' })
     const seed: LlmCallConfig = { provider: 'seed', model: 'seed', temperature: 0.2 }

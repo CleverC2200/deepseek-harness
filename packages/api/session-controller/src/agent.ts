@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import type {
-  Agent, AgentOptions, AgentSetup, ModelSelection as AgentModelSelection, ModelSelectionRef,
+  Agent, AgentOptions, AgentSetup, ModelSelection as AgentModelSelection,
 } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
@@ -65,8 +65,9 @@ export type ApiSessionAgentResult =
   | { readonly agent: Agent }
   | { readonly error: ApiSessionAgentError }
 
-type InstalledSelection = ModelSelectionRef & {
+type InstalledSelection = {
   current: AgentModelSelection
+  readonly activeTurn: AgentModelSelection | undefined
   consume(provider: string, model: string, reasoningEffort: string | undefined): boolean
 }
 
@@ -291,7 +292,9 @@ export class ApiSessionAgentController {
       ? undefined
       : agentModelSelection(projectionState.pending)
     const defaultModel = this.ctx.agentDefaultModel
+    let turnSelection: AgentModelSelection | undefined
     const selection: InstalledSelection = {
+      get activeTurn() { return turnSelection },
       get current(): AgentModelSelection {
         if (picked !== undefined) return picked
         const loggedHeader = agent.session.requestHeader()
@@ -318,19 +321,26 @@ export class ApiSessionAgentController {
         picked = undefined
         return true
       },
-      assembled: undefined,
     }
-    installModelSelection(agent.ctx, selection)
+    agent.ctx.on('session/event', (session, event) => {
+      if (session !== agent.session) return
+      if (event.type === 'turn/start') turnSelection = selection.current
+      if (event.type === 'turn/end') turnSelection = undefined
+    }, { prepend: true })
+    installModelSelection(agent.ctx, {
+      get current() { return turnSelection ?? selection.current },
+      assembled: undefined,
+    })
     this.selections.set(agent, selection)
     return selection
   }
 
   /**
-   * Commit and cache one validated selection for the next prompt assembly.
+   * Commit and cache one validated selection for the next turn.
    * @param agent - live Agent that owns the selection.
    * @param selection - validated selection to record and apply.
    */
-  selectForNextRequest(agent: Agent, selection: AgentModelSelection): void {
+  selectForNextTurn(agent: Agent, selection: AgentModelSelection): void {
     agent.session.append('model/selection', selection)
     this.selectionFor(agent).current = selection
   }
