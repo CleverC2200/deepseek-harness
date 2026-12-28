@@ -93,6 +93,7 @@ export class InputHub implements SessionInputResolver {
   constructor(
     private readonly rootCtx: Context,
     private readonly t: TranslateNS<'conversation'>,
+    private readonly revealSession?: (id: SessionId) => void,
   ) {
     // An unloading page discards the attachments of every draft that holds its Session.
     rootCtx.effect(() => {
@@ -113,8 +114,8 @@ export class InputHub implements SessionInputResolver {
         return true
       }
       const prepareClose = (e: Event): void => {
-        const result = (e as CustomEvent<{ blocked?: string; drafts: number; refresh?: () => Promise<boolean> }>).detail
-        const block = (id: SessionId): void => {
+        const result = (e as CustomEvent<{ blocked?: string; target?: string; reveal?: () => boolean; drafts: number; refresh?: () => Promise<boolean> }>).detail
+        const block = (id: SessionId, attachments?: readonly string[]): void => {
           e.preventDefault()
           const list = this.rootCtx?.get('workspaces')?.list.getSnapshot()
           if (!list || list.phase !== 'ready' || list.archivedSessionIds.includes(id)) return
@@ -122,6 +123,15 @@ export class InputHub implements SessionInputResolver {
           if (members.length !== 1) return
           const title = members[0]?.title
           if (title) result.blocked = title.slice(0, 64) + ' · ' + id.slice(-8)
+          const owner = members[0]?.workspaceId
+          const reveal = this.revealSession
+          if (!owner || !title || !reveal || !attachments?.length) return
+          const binding = this.sessions().binding(id)
+          if (!binding || binding.session.getSnapshot().removed) return
+          const rows = this.sessions().list.getSnapshot()
+          if (rows.phase !== 'ready' || !rows.ids.includes(id)) return
+          result.target = JSON.stringify([performance.timeOrigin, owner, id, attachments])
+          result.reveal = () => { reveal(id); return true }
         }
         try {
           const held = new Set(this.draftHeldSessions())
@@ -129,7 +139,7 @@ export class InputHub implements SessionInputResolver {
             const session = binding.session.getSnapshot()
             const input = shell.snapshot
             held.delete(binding.sessionId)
-            if (input.attachmentIds.length || input.phase !== 'plain' || session.pendingSubmissions.length) return block(binding.sessionId)
+            if (input.attachmentIds.length || input.phase !== 'plain' || session.pendingSubmissions.length) return block(binding.sessionId, input.attachmentIds)
             const snapshot = shell.draftSnapshot
             const hasDraft = snapshot.text !== '' || snapshot.references.length > 0 || snapshot.command !== undefined || !!snapshot.quotes?.length
             let restorable = session.openState === 'open'

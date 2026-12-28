@@ -289,7 +289,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     }, 'ui-conversation: fixed stop reference')
   })
 
-  const inputHub = new InputHub(ctx, t)
+  const inputHub = new InputHub(ctx, t, id => workspaceNavigation.openSession(id))
   const composerBlocks = new ComposerBlockRegistry()
 
   ctx.inject(['commandUi'], (scope) => {
