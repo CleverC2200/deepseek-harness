@@ -117,7 +117,7 @@ interface WorkspaceNavigation {
   openSession(sessionId: SessionId): void
   openWorkspace(
     workspaceId: Parameters<ConversationShellInjected['openWorkspace']>[0],
-    beforeOpen: (sessionId: SessionId) => void,
+    beforeOpen?: (sessionId: SessionId) => void,
   ): Promise<void>
 }
 
@@ -323,7 +323,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
   })
 
   const shellInjected: ConversationShellInjected = {
-    openWorkspace: (workspaceId, adopt) => workspaceNavigation.openWorkspace(workspaceId, adopt),
+    openWorkspace: workspaceId => workspaceNavigation.openWorkspace(workspaceId),
   }
 
   const registerConversationRoot = () => slots.register({

@@ -142,7 +142,7 @@ async function bench(renderQuote = false) {
       sessionId: SessionId | undefined,
     ) => ConversationInjected)(id)
   }
-  /** Pick a Workspace as the main occurrence does: the shell opens it and adopts the draft of the Session shown. */
+  /** Pick a Workspace through the main shell. */
   const selectWorkspace = (id: SessionId | undefined, workspaceId: WorkspaceId): Promise<void> => {
     const shell = runtime.slots.spec('main.conversation') as { inject: ConversationShellInjected }
     return shell.inject.openWorkspace(workspaceId, residentApi(id).moveDraft)
@@ -717,7 +717,7 @@ describe('Conversation inject API', () => {
     await b.runtime.dispose()
   })
 
-  it('moves a draft only when Workspace navigation changes Session', async () => {
+  it('keeps unsent text and files in the source and leaves the destination draft intact', async () => {
     const b = await bench()
     const { state, actions } = b.inputApi(ROOT)
     actions.setDraft('carry me')
@@ -741,13 +741,17 @@ describe('Conversation inject API', () => {
     }))
     b.uploads.set(other, targetUpload)
     await b.runtime.sessions.add({ id: other, session: {} })
+    const held = b.runtime.sessions.retain(other, { source: 'mainView', facets: { conversation: true } })
+    b.inputApi(other).actions.setDraft('existing target')
     b.connectWorkspace.mockResolvedValueOnce(other)
     await b.selectWorkspace(ROOT, 'workspace-2' as WorkspaceId)
     expect(b.opened).toHaveBeenCalledWith(other)
-    expect(state.getSnapshot().draft).toBe('')
-    expect(b.inputApi(other).state.getSnapshot().draft).toBe('carry me')
-    await vi.waitFor(() => { expect(targetUpload).toHaveBeenCalledOnce() })
-    expect(b.inputApi(other).state.getSnapshot().attachmentIds).toHaveLength(1)
+    expect(state.getSnapshot().draft).toBe('carry me')
+    expect(state.getSnapshot().attachmentIds).toHaveLength(1)
+    expect(b.inputApi(other).state.getSnapshot().draft).toBe('existing target')
+    held.release()
+    expect(targetUpload).not.toHaveBeenCalled()
+    expect(b.inputApi(other).state.getSnapshot().attachmentIds).toHaveLength(0)
     await b.runtime.dispose()
   })
 
@@ -772,7 +776,7 @@ describe('Conversation inject API', () => {
     await b.runtime.dispose()
   })
 
-  it('carries structured references through Workspace selection without flattening them', async () => {
+  it('keeps structured references in their source Workspace', async () => {
     const b = await bench()
     const draft = {
       text: 'carry @one.ts',
@@ -785,10 +789,10 @@ describe('Conversation inject API', () => {
     await b.runtime.sessions.add({ id: other, session: {} })
     b.connectWorkspace.mockResolvedValueOnce(other)
     await b.selectWorkspace(ROOT, 'workspace-structured' as WorkspaceId)
-    expect(b.inputApi(other).state.getSnapshot().draft).toBe(draft.text)
-    expect(b.inputApi(other).state.getSnapshot().occurrences).toMatchObject(draft.references)
-    expect(b.inputApi(ROOT).state.getSnapshot().draft).toBe('')
-    expect(b.inputApi(ROOT).state.getSnapshot().occurrences).toEqual([])
+    expect(b.inputApi(ROOT).state.getSnapshot().draft).toBe(draft.text)
+    expect(b.inputApi(ROOT).state.getSnapshot().occurrences).toMatchObject(draft.references)
+    expect(b.inputApi(other).state.getSnapshot().draft).toBe('')
+    expect(b.inputApi(other).state.getSnapshot().occurrences).toEqual([])
     await b.runtime.dispose()
   })
 
