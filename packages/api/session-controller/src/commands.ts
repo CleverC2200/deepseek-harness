@@ -71,6 +71,15 @@ export function hasPromptContent(content: readonly PromptContentCandidate[]): bo
   return content.some(part => part.type !== 'text' || part.text.trim().length > 0)
 }
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Optional host policy. Capture synchronously before resolving the target Agent. */
+    sessionInputPolicy: {
+      capture(id: SessionId): { signal: AbortSignal, verify(): Promise<void> }
+    }
+  }
+}
+
 /** Work one fork caller runs on the unpublished child Agent during its setup. */
 export type ForkSetupHook = (agentCtx: Context, agent: Agent) => void | Promise<void>
 
@@ -103,6 +112,31 @@ export class SessionCommandController {
 
   private continuation!: ProjectionHandle<ContinuationState>
   private readonly lifetime = new AbortController()
+  private policyRequired = false
+
+  private inputCheck(id: SessionId) {
+    const policy = this.ctx.get('sessionInputPolicy')
+    const refused = () => new RemoteError('session/agent-busy', 'Session input is unavailable. Check the active account and session.', { reason: 'SESSION_INPUT_NOT_AUTHORIZED' })
+    if (!policy) {
+      if (this.policyRequired) throw refused()
+      return
+    }
+    this.policyRequired = true
+    const captured = policy.capture(id)
+    const confirm = (agent: Agent) => {
+      if (this.lifetime.signal.aborted || this.ctx.get('sessionInputPolicy') !== policy || captured.signal.aborted) throw refused()
+      if (this.ctx.agents.get(id) !== agent) {
+        throw new RemoteError('session/not-found', 'Session changed during queue admission.', { sessionId: id })
+      }
+    }
+    return {
+      confirm,
+      async verify(agent: Agent) {
+        confirm(agent)
+        try { await captured.verify() } catch { throw refused() }
+      },
+    }
+  }
 
   /** Register complete-history empty-prompt eligibility. @returns when command admission is ready. */
   async initialize(): Promise<void> {
@@ -351,7 +385,12 @@ export class SessionCommandController {
    * @returns acknowledgement that the Agent accepted the prompt.
    */
   async prompt(request: SessionPromptRequest, source: MessageSource): Promise<SessionPromptValue> {
+    const admissionCheck = this.inputCheck(request.sessionId)
     const agent = await this.resolveAgent(request.sessionId)
+    if (admissionCheck) {
+      await admissionCheck.verify(agent)
+      admissionCheck.confirm(agent)
+    }
     if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
     if (request.content.length === 0) {
       try {
@@ -361,6 +400,7 @@ export class SessionCommandController {
             || inbox.nextTurn.length > 0 || inbox.nextStep.some(message => message.source.kind === 'user')) {
             throw new RemoteError('session/agent-busy', 'generation continuation is unavailable', { reason: 'NO_CONTINUABLE_FAILURE_OR_PENDING_INPUT' })
           }
+          admissionCheck?.confirm(agent)
           agent.followup(createUserMessage({ content: [], source }))
           return Promise.resolve({ accepted: true as const })
         })
@@ -402,7 +442,9 @@ export class SessionCommandController {
             { sessionId: agent.id },
           )
         }
+        admissionCheck?.confirm(agent)
         using binding = this.ctx.fileUploads.bindPrompt(agent, admission.receiptIds, request.requestId)
+        admissionCheck?.confirm(agent)
         if (request.mode === 'steer') agent.steer(message)
         else agent.followup(message)
         binding.commit()
@@ -479,6 +521,7 @@ export class SessionCommandController {
    * @returns acknowledgement that the queue mutation was applied.
    */
   async updateQueue(request: SessionUpdateQueueRequest): Promise<SessionUpdateQueueValue> {
+    const admissionCheck = this.inputCheck(request.sessionId)
     if (request.action.kind === 'edit') {
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- Remote callers can submit untyped JSON.
       if (request.action.content.some(block => block.type !== 'text')) {
@@ -504,6 +547,10 @@ export class SessionCommandController {
         throw new RemoteError('session/queue-item-not-found', 'queued item is no longer pending', { itemId: request.itemId })
       }
       agent = found.agent
+    }
+    if (admissionCheck) {
+      await admissionCheck.verify(agent)
+      admissionCheck.confirm(agent)
     }
     this.assertQueueMutable(agent, request.sessionId)
     const nextTurn = agent.inbox.nextTurn.find(message => message.id === request.itemId)
@@ -551,11 +598,16 @@ export class SessionCommandController {
    * @returns acknowledgement that queue resumption was admitted.
    */
   async resumeQueue(request: SessionResumeQueueRequest): Promise<SessionResumeQueueValue> {
+    const admissionCheck = this.inputCheck(request.sessionId)
     let agent = this.ctx.agents.get(request.sessionId)
     if (agent === undefined) {
       const found = await this.agents.resolveAgent(request.sessionId)
       if ('error' in found) throw found.error
       agent = found.agent
+    }
+    if (admissionCheck) {
+      await admissionCheck.verify(agent)
+      admissionCheck.confirm(agent)
     }
     this.assertQueueMutable(agent, request.sessionId)
     agent.wake()

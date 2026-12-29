@@ -137,6 +137,23 @@ async function expectFailure(operation: Promise<unknown>, code: string): Promise
 }
 
 describe('Session queue commands', () => {
+  it('does not wake or edit a queue after a policy epoch changes during verification', async () => {
+    const { ctx, controller, agent, inbox, wake } = await commandHarness()
+    const epoch = new AbortController()
+    ctx.provide('sessionInputPolicy', {
+      capture: () => ({ signal: epoch.signal, verify: async () => { epoch.abort() } }),
+    })
+    const queued = createUserMessage({ content: [{ type: 'text', text: 'owned' }], source: { kind: 'user' } })
+    inbox.append('next-turn', queued)
+    await expectFailure(controller.resumeQueue({ sessionId: agent.id }), 'session/agent-busy')
+    await expectFailure(controller.updateQueue({
+      sessionId: agent.id, itemId: queued.id, action: { kind: 'remove' },
+    }), 'session/agent-busy')
+    expect(wake).not.toHaveBeenCalled()
+    expect(inbox.nextTurn).toEqual([queued])
+    await ctx.fiber.dispose()
+  })
+
   it('edits a blockquote into ordinary text without changing prompt correlation', async () => {
     const { ctx, controller, agent, inbox } = await commandHarness()
     try {
