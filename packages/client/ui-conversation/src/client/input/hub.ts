@@ -349,7 +349,7 @@ export class InputHub implements SessionInputResolver {
       actx.inject(['conversationDraftOwners'], scope => {
         const service = scope.conversationDraftOwners
         scope.effect(() => {
-          const refresh = () => sync(service.key(binding.sessionId))
+          const refresh = () => sync(current())
           const off = service.subscribe(refresh)
           refresh()
           return () => { off(); sync(null) }
