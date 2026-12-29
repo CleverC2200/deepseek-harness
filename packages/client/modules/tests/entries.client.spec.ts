@@ -1005,3 +1005,20 @@ describe('Host release changes', () => {
     expect(error).toHaveBeenCalledWith('client-modules: release change subscriber failed', failure)
   })
 })
+
+it('reuses the still mounted dependency after the host retracts a failed revision', async () => {
+  const first = graph(row('host'), row('consumer', 'r0', { inject: ['host'] }))
+  const effects = { mounted: 0, disposed: 0, hits: 0 }
+  const b = await bench(first, { host: visible('host', effects), consumer: () => ({ apply() {} }) })
+  const previous = b.modules.loadCache.get('host')
+  b.arrival(async url => { if (url.includes('host/client')) throw new Error('bundle script unavailable') })
+  await b.modules.entries.sync(graph(row('host', 'r1'), row('consumer', 'r0', { inject: ['host'] })))
+  expect(b.modules.entries.state.getSnapshot().failures.map(f => f.id)).toEqual(['host'])
+  const start = b.fetched.length
+  await b.modules.entries.sync(graph(row('host'), row('consumer', 'r2', { inject: ['host'] })))
+  expect(b.modules.entries.state.getSnapshot().failures).toEqual([])
+  expect(b.fetched.slice(start).some(url => url.includes('host/client'))).toBe(false)
+  expect(b.modules.loadCache.get('host')).toBe(previous)
+  expect([...b.modules.activeRecords()].filter(x => x.id === 'host')).toEqual([previous])
+  expect(effects).toEqual({ mounted: 1, disposed: 0, hits: 0 })
+})

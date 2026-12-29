@@ -132,6 +132,11 @@ export class ClientModuleSystem implements ClientModuleLoader {
   readonly installRealmRegistry: PackageRealms['installRealmRegistry']
   /** Previous records of packages under replacement, by package id, until their old runtime is released. */
   private readonly replaced = new Map<string, ClientModuleRecord[]>()
+  private readonly retainedFactories = new Map<string, {
+    rev: string
+    factories: [string, RegisteredFactory][]
+    provided: [string, RegisteredFactory][]
+  }>()
   private readonly moduleListeners = new Set<() => void>()
   private readonly factories = new Map<string, RegisteredFactory>()
   /**
@@ -174,7 +179,9 @@ export class ClientModuleSystem implements ClientModuleLoader {
         this.drop(id, rev, true)
       },
       releaseReplaced: (id) => {
-        if (this.replaced.delete(this.resolveModuleId(id))) this.publishModules()
+        const owner = this.resolveModuleId(id)
+        this.retainedFactories.delete(owner)
+        if (this.replaced.delete(owner)) this.publishModules()
       },
       prune: (roots) => { this.prune(roots) },
     })
@@ -678,6 +685,17 @@ export class ClientModuleSystem implements ClientModuleLoader {
     const owned = new Set(managed)
     for (const row of manifest.modules) {
       this.graphRows.set(row.id, { ...row, initialUrl: row.url })
+      const retained = this.retainedFactories.get(row.id)
+      const records = this.replaced.get(row.id)
+      if (owned.has(row.id) && retained?.rev === row.rev && records && !this.loadCache.has(row.id)) {
+        this.drop(row.id, row.rev, true)
+        this.reloadTargets.delete(row.id)
+        this.retainedFactories.delete(row.id)
+        this.replaced.delete(row.id)
+        for (const [key, factory] of retained.factories) this.factories.set(key, factory)
+        for (const [key, factory] of retained.provided) this.provided.set(key, factory)
+        for (const record of records) this.loadCache.set(record.id, record)
+      }
       const cachedRevision = this.factories.get(row.id)?.rev ?? this.reloadTargets.get(row.id)?.rev
       if (!owned.has(row.id) && cachedRevision !== undefined && cachedRevision !== row.rev) {
         this.invalidate(row.id, row.rev)
@@ -733,6 +751,15 @@ export class ClientModuleSystem implements ClientModuleLoader {
       const revision = rev ?? row.rev
       this.reloadTargets.set(normalized, { url: atRevision(row.url, revision), rev: revision })
     } else this.reloadTargets.delete(normalized)
+    const previous = this.factories.get(normalized)
+    if (!retain) this.retainedFactories.delete(normalized)
+    else if (previous?.rev !== undefined && this.loadCache.has(normalized) && !this.replaced.has(normalized)) {
+      this.retainedFactories.set(normalized, {
+        rev: previous.rev,
+        factories: [...this.factories].filter(([, value]) => value.manifest.id === normalized),
+        provided: [...this.provided].filter(([, value]) => value.manifest.id === normalized),
+      })
+    }
     for (const key of this.factories.keys()) {
       if (key === normalized || key.startsWith(`${normalized}/client.`)) this.factories.delete(key)
     }
