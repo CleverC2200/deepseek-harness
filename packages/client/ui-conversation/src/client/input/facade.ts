@@ -197,6 +197,23 @@ export class SessionInputShell implements SessionInput {
   private noticeSeq = 0
   private lastPublishedDraft: DraftSnapshot | undefined
   private draftSnapshotCache: { revision: number; value: DraftSnapshot } | undefined
+  private readonly parked = new Map<string, readonly DraftAttachmentId[]>()
+  private ownerReady: (() => boolean) | undefined
+
+  get parkedFiles(): boolean { return this.parked.size > 0 }
+
+  changeDraftOwner(oldKey: string | null, key: string | null, draft: DraftSnapshot, ready: () => boolean): void {
+    this.ownerReady = ready
+    this.core.dispatch({ type: 'release' })
+    this.cancelCommandRestore()
+    if (this.attachmentIds.length) this.parked.set(oldKey ?? '', this.attachmentIds)
+    this.attachmentIds = key ? this.parked.get(key) ?? [] : []
+    if (key) this.parked.delete(key)
+    this.setDraft(draft)
+    this.draftEditor.clearHistory()
+    this.publish()
+  }
+
   private attachmentIds: readonly DraftAttachmentId[] = []
   private disposed = false
   /** Conversation store writer for the current semantic document. */
@@ -459,6 +476,7 @@ export class SessionInputShell implements SessionInput {
    */
   submit(mode: InputSubmitMode = 'queue', source?: 'click' | 'enter', allowEmpty = false): void {
     if (this.disposed) return
+    if (this.ownerReady && !this.ownerReady()) return
     const timestamp = Date.now()
     let state: MessageSubmissionState | undefined
     if (this.snapshot.phase === 'plain' && (this.snapshot.draft.trim() !== '' || this.attachmentIds.length > 0)) {
@@ -693,7 +711,7 @@ export class SessionInputShell implements SessionInput {
    */
   dispose(): readonly DraftAttachmentId[] {
     if (this.disposed) return []
-    const retained = [...this.attachmentIds]
+    const retained = [...this.attachmentIds, ...[...this.parked.values()].flat()]
     this.disposed = true
     this.cancelCommandRestore()
     this.dispatchRun(({ type: 'release' }))
@@ -948,6 +966,7 @@ export class SessionInputShell implements SessionInput {
     const core = this.core.state
     return {
       draft: this.projection.clipboardText,
+      ...(this.ownerReady && !this.ownerReady() ? { draftUnavailable: true } : {}),
       attachmentIds: this.attachmentIds,
       draftRev: this.rev,
       phase: core.phase,

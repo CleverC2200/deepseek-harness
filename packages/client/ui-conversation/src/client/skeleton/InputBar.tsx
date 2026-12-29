@@ -143,7 +143,7 @@ export const InputBar = memo(function InputBar({
   const scrollRef = useRef<HTMLDivElement | null>(null)
 
   const continuable = subagent?.address.mode === 'continuable'
-  const disabled = removed || inert || !live || blocked !== undefined
+  const disabled = removed || inert || !live || blocked !== undefined || input?.draftUnavailable === true
   const locked = disabled
   // The model seat is the ONE control a block leaves live: every block this
   // contract has is cleared by choosing a model, so locking it too would leave

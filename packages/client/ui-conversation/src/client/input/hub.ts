@@ -27,6 +27,7 @@ import type { InputSubmitMode } from '../contract/composer-submission.ts'
 import type { CommandPopup } from '@deepseek-ai/dsh-client-commands/client'
 import { SessionInputShell } from './facade.ts'
 import { reportMessageSubmission } from './submission-analytics.ts'
+import { draftKey, readScoped, saveScoped, scopedDrafts } from '../scoped-draft.ts'
 import { inspectConversationDraft, readConversationDraft } from '../stores.ts'
 
 /** Attachment-send face resolved lazily to keep hub/service construction acyclic. */
@@ -83,6 +84,12 @@ function takeUnloadMark(sessionId: SessionId): boolean {
 
 /** Session-addressed input facade registry (SessionInputResolver face + composer-layer extras). */
 export class InputHub implements SessionInputResolver {
+  private readonly activeOwners = new WeakMap<SessionInputShell, { key: string | null; failed: boolean }>()
+
+  private saved(id: SessionId) {
+    return scopedDrafts() ? readScoped(draftKey(this.rootCtx, id)) : inspectConversationDraft(id)
+  }
+
   private readonly residentDrafts = new Map<SessionBinding, SessionInputShell>()
   private readonly shells = new WeakMap<SessionBinding, SessionInputShell>()
 
@@ -158,7 +165,10 @@ export class InputHub implements SessionInputResolver {
               return
             }
             shell.persistCurrentDraft()
-            if (JSON.stringify(readConversationDraft(binding.sessionId), canonical) !== JSON.stringify(snapshot, canonical)) return block(binding.sessionId)
+            const owner = this.activeOwners.get(shell)
+            if (owner && (owner.failed || shell.parkedFiles || owner.key !== draftKey(this.rootCtx, binding.sessionId))) return block(binding.sessionId)
+            if (owner && !owner.key && !hasDraft) continue
+            if (JSON.stringify(this.saved(binding.sessionId), canonical) !== JSON.stringify(snapshot, canonical)) return block(binding.sessionId)
           }
           if (held.size > 0) return e.preventDefault()
           result.drafts++
@@ -202,7 +212,7 @@ export class InputHub implements SessionInputResolver {
     const binding = this.sessions().binding(id)
     const shell = binding && this.residentDrafts.get(binding)
     if (shell && (shell.snapshot.attachmentIds.length || shell.snapshot.phase !== 'plain' || binding?.session.getSnapshot().pendingSubmissions.length)) return 'unknown'
-    const saved = inspectConversationDraft(id)
+    const saved = this.saved(id)
     if (!saved) return 'unknown'
     const occupied = (draft: typeof saved) => draft.text !== '' || draft.references.length > 0 || draft.command !== undefined || !!draft.quotes?.length
     if (shell && occupied(shell.draftSnapshot) !== occupied(saved)) return 'unknown'
@@ -308,7 +318,44 @@ export class InputHub implements SessionInputResolver {
         return () => { shell.refreshLexiconSubscription() }
       }, 'conversation.input: reference catalogs')
     })
-    shell.setDraft(readConversationDraft(binding.sessionId))
+    if (scopedDrafts()) {
+      const current = () => draftKey(this.rootCtx, binding.sessionId)
+      const owner = { key: null as string | null, failed: false }
+      this.activeOwners.set(shell, owner)
+      const unsaved = new Map<string, typeof shell.draftSnapshot>()
+      let invalid = false
+      let rotating = false
+      const sync = (key: string | null): void => {
+        if (rotating || (owner.key === key && key !== null)) return
+        rotating = true
+        const previous = owner.key
+        owner.key = key
+        try {
+          const draft = key ? unsaved.get(key) ?? readScoped(key) : undefined
+          invalid = !!key && !draft
+          owner.failed = unsaved.size > 0 || invalid
+          shell.changeDraftOwner(previous, key, draft ?? { text: '', references: [] }, () =>
+            owner.key !== null && owner.key === current() && !owner.failed)
+        } finally { rotating = false }
+      }
+      shell.bindDraftPersistence(draft => {
+        if (rotating || !owner.key || invalid) return
+        const key = owner.key
+        if (key !== current() || !saveScoped(key, draft)) unsaved.set(key, draft)
+        else unsaved.delete(key)
+        owner.failed = unsaved.size > 0
+      })
+      sync(null)
+      actx.inject(['conversationDraftOwners'], scope => {
+        const service = scope.conversationDraftOwners
+        scope.effect(() => {
+          const refresh = () => sync(service.key(binding.sessionId))
+          const off = service.subscribe(refresh)
+          refresh()
+          return () => { off(); sync(null) }
+        })
+      })
+    } else shell.setDraft(readConversationDraft(binding.sessionId))
     // A reload discarded the browser-owned attachments; say so instead of dropping them silently.
     if (takeUnloadMark(binding.sessionId)) shell.notify('error', this.t('attachments.unavailable'))
     return shell
@@ -329,7 +376,7 @@ export class InputHub implements SessionInputResolver {
     }
     const sync = (): void => {
       const state = binding.session.getSnapshot()
-      const needed = draftNeedsHold(shell.snapshot, state) || (!state.removed && state.blank && shell.snapshot.draft !== '')
+      const needed = shell.parkedFiles || this.activeOwners.get(shell)?.failed === true || draftNeedsHold(shell.snapshot, state) || (!state.removed && state.blank && shell.snapshot.draft !== '')
       if (needed === (reference !== undefined)) return
       if (!needed) {
         release()

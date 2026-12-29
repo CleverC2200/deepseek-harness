@@ -29,6 +29,7 @@ import type {
 } from './contract/slots.ts'
 import type { InputNotice } from './contract/input.ts'
 import type { ReferenceInsert } from './contract/draft-editor.ts'
+import { scopedDrafts } from './scoped-draft.ts'
 import { createConversationStore, readConversationViewPreference } from './stores.ts'
 import { formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
@@ -436,7 +437,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
             subscribe: subscribeInspection,
           },
         },
-        bindDraftPersistence: write => inputHub.shell(sessionId).bindDraftPersistence(write),
+        bindDraftPersistence: write => scopedDrafts() ? () => {} : inputHub.shell(sessionId).bindDraftPersistence(write),
         openView,
       }
     },
