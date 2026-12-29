@@ -1239,6 +1239,31 @@ describe('Edit workspace wiring', () => {
     }
   }
 
+  it.each(['empty', 'draft', 'unknown'] as const)('checks other presets before resuming a unique draft with %s peer', async (state) => {
+    const b = await applied()
+    onTestFinished(() => b.ctx.fiber.dispose())
+    const project = workspace('alpha', ['second', 'owner'])
+    b.setWorkspaces(workspaceState([project]))
+    b.setEnvironments([environment('env-alpha', ['/projects/alpha'])])
+    b.setSessions(sessionState(['second', 'owner'].map((id, index) => ({
+      ...summary(id, index + 1), blank: true, cwd: '/projects/alpha',
+      projectionValues: { agentPreset: id === 'owner' ? 'reviewer' : 'standard' },
+    }))))
+    b.blankDraftState.mockImplementation((...args: unknown[]) => args[0] === sid('owner') ? 'draft' : state)
+    b.createSession.mockResolvedValue(sid('owner'))
+    const connected = b.ctx.uiWorkspace.connectWorkspace(project.workspaceId)
+    if (state === 'empty') {
+      await expect(connected).resolves.toBe(sid('owner'))
+      expect(b.createSession).toHaveBeenCalledExactlyOnceWith({
+        workspaceId: project.workspaceId, sessionId: sid('owner'), agentPreset: 'reviewer',
+      })
+    } else {
+      await expect(connected).rejects.toThrow('Workspace draft ownership is unresolved')
+      expect(b.createSession).not.toHaveBeenCalled()
+    }
+  })
+
+
   /** Show a blank Session of Workspace `alpha` on the New Session page. */
   function showBlank(b: Awaited<ReturnType<typeof applied>>, blank: Partial<SessionSummary>): void {
     b.setSessions(sessionState([{ ...summary('blank', 1), blank: true, ...blank }]))

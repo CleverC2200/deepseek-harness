@@ -263,7 +263,9 @@ class UiWorkspaceService extends Service implements UiWorkspace {
             if (!candidate?.cwd) return true
             if (candidate.cwd !== row.cwd) return false
             if (workspaces.items.filter(item => item.sessionIds.includes(other)).length !== 1) return true
-            if (candidate.projectionValues?.agentPreset !== row.projectionValues?.agentPreset) return true
+            const otherPreset = candidate.projectionValues?.agentPreset
+            const savedPreset = row.projectionValues?.agentPreset
+            if (otherPreset !== savedPreset && (!otherPreset || !savedPreset)) return true
             return this.blankDraftState(other) !== 'empty'
           })) {
             detail.refresh = refresh
@@ -435,7 +437,14 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       const owner = owners[0]
       if (owner) {
         const preset = sessions.byId[owner]?.projectionValues?.agentPreset
-        if (candidates.some(id => sessions.byId[id]?.projectionValues?.agentPreset !== preset)) throw new Error('Workspace draft preset is unresolved')
+        if (candidates.some(id => sessions.byId[id]?.projectionValues?.agentPreset !== preset)) {
+          if (typeof preset !== 'string' || !preset || options.agentPreset !== undefined ||
+              candidates.some(id => !sessions.byId[id]?.projectionValues?.agentPreset))
+            throw new Error('Workspace draft preset is unresolved')
+          const resumed = await this.createNamed({ workspaceId: workspace.workspaceId, sessionId: owner, agentPreset: preset })
+          if (resumed !== owner) throw new Error('Workspace draft owner changed')
+          return owner
+        }
         if (options.agentPreset === undefined) return this.restoreBlank(workspace.workspaceId, owner)
         if (sessions.byId[owner]?.projectionValues?.agentPreset !== options.agentPreset) throw new Error('Workspace draft preset is unresolved')
         blank = owner
